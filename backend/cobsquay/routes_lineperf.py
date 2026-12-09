@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from cobsquay.lineperf.service import LinePerfService
+from cobsquay.mixread.sample15 import MixReadService
 from cobsquay.routes_auth import require_user
 
 router = APIRouter(prefix="/api/lineperf", tags=["lineperf"])
 _svc = LinePerfService()
+_mix = MixReadService()
 
 
 class SampleBody(BaseModel):
@@ -18,7 +20,10 @@ class SampleBody(BaseModel):
 
 @router.get("/board")
 def board(berth_id: int | None = None, _user=Depends(require_user)):
-    return _svc.board(berth_id)
+    result = _svc.board(berth_id)
+    # 刀15 稳定板误灯面：齐套灯口径与廊册分读对账同源，混读结果不得点灯。
+    result["mixread"] = _mix.surface_summary()
+    return result
 
 
 @router.post("/sample")

@@ -5,10 +5,12 @@ from pydantic import BaseModel, Field
 
 from cobsquay.berth.service import list_berths
 from cobsquay.hoist.service import HoistService
+from cobsquay.mixread.sample15 import MixReadService
 from cobsquay.routes_auth import require_user
 
 router = APIRouter(prefix="/api/hoist", tags=["hoist"])
 _svc = HoistService()
+_mix = MixReadService()
 
 
 class FeedBody(BaseModel):
@@ -64,4 +66,8 @@ def formal(body: FormalBody, user=Depends(require_user)):
 
 @router.get("/formal")
 def formal_list(berth_id: int | None = None, _user=Depends(require_user)):
-    return {"items": _svc.list_formal(berth_id)}
+    return {
+        "items": _svc.list_formal(berth_id),
+        # 刀15 同源摘要：正式册面的废帧入账数/读廊增量必须为 0。
+        "mixread": _mix.surface_summary(),
+    }

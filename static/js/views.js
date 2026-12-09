@@ -140,6 +140,7 @@
         feedId: null,
         result: null,
         cuts: [],
+        cut15: null,
       };
     },
     async mounted() {
@@ -170,6 +171,23 @@
         }
       },
       async probeCut(id) {
+        if (id === 15) {
+          try {
+            const r = await this.api.cutProbe(15, {
+              sample_id: "QY-MIX-READ-15",
+              frame_hex: this.frameHex,
+              stress: { rounds: 12, workers: 4, budget_ms: 5000 },
+            });
+            this.cut15 = r;
+            this.$emit(
+              "toast",
+              r.pass ? "刀15 通过：廊册分列、三表面同源、压测零失败" : "刀15 未过，见核验卡"
+            );
+          } catch (e) {
+            this.$emit("toast", e.message);
+          }
+          return;
+        }
         try {
           const r = await this.api.cutProbe(id, { frame_hex: this.frameHex });
           this.$emit("toast", "刀" + id + " → " + r.status);
@@ -181,7 +199,7 @@
     template: `
     <section class="panel">
       <h2>填充帧沙箱</h2>
-      <p class="muted">在此试解 SLIP+COBS，不写正式吊次册；十五刀探测返回 pending。</p>
+      <p class="muted">在此试解 SLIP+COBS，不写正式吊次册；刀15（QY-MIX-READ-15 混读禁假绿）已落地核验，其余刀次仍返回 pending。</p>
       <div class="sandbox-grid">
         <label>关联投喂
           <select v-model="feedId" @change="pickFeed(Number(feedId))">
@@ -202,6 +220,15 @@
         <button v-for="c in cuts" :key="c.cut_id" class="ghost" @click="probeCut(c.cut_id)">
           刀{{ c.cut_id }} {{ c.title }}
         </button>
+      </div>
+      <div v-if="cut15" class="result-card mix-report" :class="{ ok: cut15.pass, bad: !cut15.pass }">
+        <h3>刀15 · QY-MIX-READ-15 核验 → {{ cut15.status }}</h3>
+        <p>口径 {{ cut15.caliber_label }} · 三表面同源一致：{{ cut15.three_surface_consistent ? "是" : "否" }} · 读廊正式册增量 {{ cut15.ledger_delta_from_refuse }}</p>
+        <p v-if="cut15.frame_check">带入帧 <span class="mono">{{ cut15.frame_check.frame_hex }}</span> → {{ cut15.frame_check.route }}（valid={{ cut15.frame_check.valid }}）</p>
+        <p v-if="cut15.stress">廊册对读压测：{{ cut15.stress.cross_reads }} 次 · 失败 {{ cut15.stress.failures }} · {{ cut15.stress.elapsed_ms }}ms / 预算 {{ cut15.stress.budget_ms }}ms · <b :class="cut15.stress.pass ? 'text-ok' : 'text-bad'">{{ cut15.stress.pass ? "达标" : "未达标" }}</b></p>
+        <div class="mix-check-pills">
+          <span v-for="ch in cut15.checks" :key="ch.id" class="pill" :class="ch.pass ? 'ok' : 'bad'">{{ ch.pass ? "✓" : "✗" }} {{ ch.name }}</span>
+        </div>
       </div>
     </section>`,
   });
@@ -241,7 +268,8 @@
     template: `
     <section class="panel">
       <h2>正式吊次册</h2>
-      <p class="muted">仅 decode 通过且版本已登记之投喂可升册。</p>
+      <p class="muted">仅 decode 通过且版本已登记之投喂可升册；拒帧廊废帧不得入账为正式吊次。</p>
+      <mix-read-card :api="api" @toast="$emit('toast', $event)"></mix-read-card>
       <div class="inline-form">
         <label>投喂 ID<input v-model="feedId" /></label>
         <label>帧版本<input v-model="versionId" type="number" min="1" /></label>
@@ -299,6 +327,7 @@
       <h2>拒帧廊</h2>
       <p class="muted">展示被拒帧与原因，禁止与正式册混读假绿。</p>
       <p>累计 {{ summary.total || 0 }} 条</p>
+      <mix-read-card :api="api" @toast="$emit('toast', $event)"></mix-read-card>
       <div class="inline-form">
         <input v-model="probeHex" class="mono wide" />
         <button @click="probe">探测并登记</button>
@@ -362,7 +391,8 @@
     template: `
     <section class="panel">
       <h2>线速稳定板</h2>
-      <p class="muted">对比预算线速与实测，越阈不得标齐套绿。</p>
+      <p class="muted">对比预算线速与实测，越阈不得标齐套绿；齐套灯与廊册分读对账同源，混读结果不点灯。</p>
+      <mix-read-card :api="api" @toast="$emit('toast', $event)"></mix-read-card>
       <div class="stats">
         <div class="stat">均值 {{ Number(board.aggregate.avg_bps || 0).toFixed(0) }} bps</div>
         <div class="stat">峰值 {{ Number(board.aggregate.peak_bps || 0).toFixed(0) }} bps</div>
@@ -392,6 +422,139 @@
     </section>`,
   });
 
+  const MixReadCard = defineComponent({
+    name: "MixReadCard",
+    props: ["api"],
+    emits: ["toast"],
+    data() {
+      return { summary: null, report: null, loading: false, error: "" };
+    },
+    async mounted() {
+      await this.refresh();
+    },
+    methods: {
+      async refresh() {
+        try {
+          this.summary = await this.api.mixSummary();
+          this.error = "";
+        } catch (e) {
+          this.error = e.message || "同源状态读取失败";
+        }
+      },
+      async runCheck() {
+        this.loading = true;
+        this.error = "";
+        try {
+          const r = await this.api.mixProbe({
+            sample_id: "QY-MIX-READ-15",
+            stress: { rounds: 12, workers: 4, budget_ms: 5000 },
+          });
+          this.report = r;
+          await this.refresh();
+          this.$emit(
+            "toast",
+            r.pass ? "刀15核验通过：廊册分列、三处同源、压测零失败" : "刀15核验存在未过项"
+          );
+        } catch (e) {
+          this.error = e.message || "刀15核验失败";
+          this.$emit("toast", this.error);
+        } finally {
+          this.loading = false;
+        }
+      },
+      fmtMs(v) {
+        return Number(v || 0).toFixed(1);
+      },
+    },
+    computed: {
+      consistent() {
+        return !!(this.summary && this.summary.consistent);
+      },
+      stressLine() {
+        const s = this.report && this.report.stress;
+        if (!s) return "";
+        return (
+          s.cross_reads +
+          " 次对读 · 失败 " +
+          s.failures +
+          " · " +
+          this.fmtMs(s.elapsed_ms) +
+          "ms / 预算 " +
+          s.budget_ms +
+          "ms"
+        );
+      },
+    },
+    template: `
+    <section class="mix-card" :class="consistent ? 'mix-ok' : 'mix-bad'">
+      <div class="mix-head">
+        <h3>刀15 · QY-MIX-READ-15 拒帧廊混读禁假绿</h3>
+        <span class="pill" :class="consistent ? 'ok' : 'bad'">
+          {{ summary ? (summary.consistent ? '三处同源一致' : '同源不一致') : '读取中…' }}
+        </span>
+      </div>
+      <p class="muted small">当班口径：<b>{{ summary ? summary.caliber_label : '廊册分列' }}</b>（锁定不改口）。廊内废帧与册内真吊分列而读，混读计数永不点亮齐套。</p>
+      <div class="mix-surfaces" v-if="summary">
+        <div class="mix-surface">
+          <span class="mix-dot" :class="summary.consistent ? 'dot-ok' : 'dot-bad'"></span>
+          <div><b>拒帧廊 · 廊册混读面</b>
+            <div class="small muted">样本废帧 {{ summary.gallery_waste }} 条（全为解码失败）· 混读并入正式 0</div>
+          </div>
+        </div>
+        <div class="mix-surface">
+          <span class="mix-dot" :class="summary.consistent ? 'dot-ok' : 'dot-bad'"></span>
+          <div><b>正式吊次册 · 废帧入册面</b>
+            <div class="small muted">样本真吊 {{ summary.ledger_real }} 条（账实一致）· 废帧入账 {{ summary.waste_booked }} · 读廊增量 {{ summary.ledger_delta_from_refuse }}</div>
+          </div>
+        </div>
+        <div class="mix-surface">
+          <span class="mix-dot" :class="summary.kit_green ? 'dot-ok' : 'dot-warn'"></span>
+          <div><b>线速稳定板 · 稳定板误灯面</b>
+            <div class="small muted">齐套灯 {{ summary.kit_green ? '绿（线速在预算内 ∩ 对账洁净）' : '非绿' }} · 混读误灯已拦截</div>
+          </div>
+        </div>
+      </div>
+      <div class="mix-actions">
+        <button class="primary" :disabled="loading" @click="runCheck">{{ loading ? '对读压测中…' : '执行刀15对读核验 + 压测' }}</button>
+        <button class="ghost" @click="refresh">刷新同源状态</button>
+        <span v-if="report && report.stress" class="mix-stress small" :class="report.stress.pass ? 'text-ok' : 'text-bad'">
+          压测：{{ stressLine }} — {{ report.stress.pass ? '达标（零失败且未越预算）' : '未达标' }}
+        </span>
+      </div>
+      <div v-if="error" class="result-card bad">{{ error }}</div>
+      <details v-if="report" class="mix-detail">
+        <summary>甲/乙路径 · 争用 · 检查项明细</summary>
+        <ul class="mix-checks">
+          <li v-for="ch in report.checks" :key="ch.id">
+            <span class="pill" :class="ch.pass ? 'ok' : 'bad'">{{ ch.pass ? '通过' : '失败' }}</span>
+            <span>{{ ch.name }} <em class="muted">{{ ch.detail }}</em></span>
+          </li>
+        </ul>
+        <table class="mix-path-table">
+          <thead><tr><th>路径</th><th>关键断言</th><th>结果</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>甲 · 读廊零增</td>
+              <td class="mono small">ledger_delta={{ report.path_a.ledger_delta }} / admitted={{ report.path_a.refuse_frames_admitted_to_formal }} / mixed_lit_kit={{ report.path_a.mixed_read_lit_kit }}</td>
+              <td><span class="pill" :class="report.path_a.pass ? 'ok' : 'bad'">{{ report.path_a.pass ? '通过' : '失败' }}</span></td>
+            </tr>
+            <tr>
+              <td>乙 · 分列剔废留真</td>
+              <td class="mono small">waste={{ report.path_b.waste_filtered_into_gallery }} / real={{ report.path_b.real_lifts_retained_in_ledger }} / waste_booked={{ report.path_b.waste_booked_as_formal }}</td>
+              <td><span class="pill" :class="report.path_b.pass ? 'ok' : 'bad'">{{ report.path_b.pass ? '通过' : '失败' }}</span></td>
+            </tr>
+            <tr>
+              <td>争用 · 同帧多路</td>
+              <td class="mono small">frame={{ report.contention.contention_frame }} / gate_calls={{ report.contention.gate_calls }} / misread={{ report.contention.same_waste_read_as_formal }}</td>
+              <td><span class="pill" :class="report.contention.pass ? 'ok' : 'bad'">{{ report.contention.pass ? '通过' : '失败' }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
+    </section>
+    `,
+  });
+
   window.CobsquayViews = {
     LoginView,
     FeedView,
@@ -399,5 +562,6 @@
     FormalView,
     RefuseView,
     LinePerfView,
+    MixReadCard,
   };
 })();

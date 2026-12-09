@@ -26,6 +26,8 @@ def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 刀15 廊册对读压测多线程并发：写争用时等待而不是立刻 database is locked。
+    conn.execute("PRAGMA busy_timeout = 8000")
     return conn
 
 
@@ -124,6 +126,35 @@ CREATE TABLE IF NOT EXISTS hoist_audit (
     actor TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 刀15 · QY-MIX-READ-15：当班锁定的阅读口径（廊册分列，不许改口）。
+CREATE TABLE IF NOT EXISTS mixread_calibers (
+    sample_id TEXT PRIMARY KEY,
+    caliber TEXT NOT NULL,
+    locked INTEGER NOT NULL DEFAULT 1,
+    chosen_by TEXT NOT NULL DEFAULT 'quay01',
+    note TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 刀15 · 样本成员登记：把 canonical 样本的廊废帧/册真吊映射到真实业务表行，
+-- 是拒帧廊、正式册、稳定板三表面同源对账的成员索引（不复制业务数据）。
+CREATE TABLE IF NOT EXISTS mixread_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sample_id TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('gallery', 'ledger')),
+    identity_key TEXT NOT NULL,
+    ref_table TEXT NOT NULL,
+    ref_id INTEGER NOT NULL,
+    frame_hex TEXT,
+    reason_code TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(sample_id, side, identity_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mixread_members_sample_side
+    ON mixread_members(sample_id, side);
 """
 
 

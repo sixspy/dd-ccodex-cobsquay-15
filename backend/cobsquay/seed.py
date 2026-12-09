@@ -119,6 +119,16 @@ def seed_refuse(conn) -> None:
         )
 
 
+def seed_mixread15(conn) -> None:
+    """刀15 样本 QY-MIX-READ-15：按锁定口径把混批拆成廊废帧与册真吊。
+
+    幂等：成员表唯一键保证重复播种不双写；三个页面冷启动即可见同源终态。
+    """
+    from cobsquay.mixread.sample15 import MixReadService
+
+    MixReadService().ensure_sample(conn=conn, actor="quay01")
+
+
 def run_seed(force: bool = False) -> dict[str, Any]:
     db.migrate()
     with db.transaction() as conn:
@@ -131,6 +141,8 @@ def run_seed(force: bool = False) -> dict[str, Any]:
                 DELETE FROM refuse_frames;
                 DELETE FROM lineperf_samples;
                 DELETE FROM hoist_audit;
+                DELETE FROM mixread_members;
+                DELETE FROM mixread_calibers;
                 """
             )
         seed_users(conn)
@@ -139,6 +151,7 @@ def run_seed(force: bool = False) -> dict[str, Any]:
         seed_sample_feeds(conn)
         seed_lineperf(conn)
         seed_refuse(conn)
+        seed_mixread15(conn)
         count_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         count_berths = conn.execute("SELECT COUNT(*) FROM berths").fetchone()[0]
     return {"users": count_users, "berths": count_berths, "db": db.db_path()}

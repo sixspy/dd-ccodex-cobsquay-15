@@ -1,7 +1,7 @@
 /* global Vue, CobsquayApi, CobsquayViews */
 const { createApp } = Vue;
 
-createApp({
+const app = createApp({
   data() {
     return {
       route: "login",
@@ -72,4 +72,8 @@ createApp({
       }, 2800);
     },
   },
-}).mount("#app");
+});
+
+// 刀15：三表面共用的同源核验卡，全局注册以便嵌入拒帧廊/正式册/稳定板。
+app.component("mix-read-card", CobsquayViews.MixReadCard);
+app.mount("#app");

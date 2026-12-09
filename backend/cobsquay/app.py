@@ -1,4 +1,4 @@
-"""FastAPI 入口：托管 Vue3 CDN 单页与 API。"""
+"""FastAPI 入口：托管 Vue3 单页（本地 vendor）与 API。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from cobsquay.routes_cuts import router as cuts_router
 from cobsquay.routes_hoist import router as hoist_router
 from cobsquay.routes_lineperf import router as lineperf_router
 from cobsquay.routes_meta import router as meta_router
+from cobsquay.routes_mixread import router as mixread_router
 from cobsquay.routes_refuse import router as refuse_router
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(refuse_router)
     app.include_router(lineperf_router)
     app.include_router(cuts_router)
+    app.include_router(mixread_router)
 
     app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 

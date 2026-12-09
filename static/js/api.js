@@ -98,5 +98,25 @@
     cutProbe(id, body) {
       return request("/api/cuts/" + id + "/probe", { method: "POST", body: body || {} });
     },
+    mixSummary() {
+      return request("/api/mixread/summary");
+    },
+    mixReconcile(sampleId) {
+      const q = sampleId ? "?sample_id=" + encodeURIComponent(sampleId) : "";
+      return request("/api/mixread/reconcile" + q);
+    },
+    mixCaliber(sampleId) {
+      const q = sampleId ? "?sample_id=" + encodeURIComponent(sampleId) : "";
+      return request("/api/mixread/caliber" + q);
+    },
+    mixProbe(body) {
+      return request("/api/mixread/probe", { method: "POST", body: body || {} });
+    },
+    mixSettle() {
+      return request("/api/mixread/settle", { method: "POST", body: {} });
+    },
+    mixStress(body) {
+      return request("/api/mixread/stress", { method: "POST", body: body || {} });
+    },
   };
 })();
